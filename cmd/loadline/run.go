@@ -100,6 +100,7 @@ func runCmd(args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
+	sum.ID = store.NewID(sum)
 	if *save != "" {
 		st, err := store.Open(*save, 0)
 		if err != nil && st == nil {
