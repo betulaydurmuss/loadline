@@ -80,6 +80,7 @@ func New(opt Options) *Server {
 	s.mux.Handle("GET /api/plans", s.guard(s.plans))
 	s.mux.Handle("GET /api/runs", s.guard(s.runs))
 	s.mux.Handle("GET /api/runs/{id}", s.guard(s.runOne))
+	s.mux.Handle("GET /api/compare", s.guard(s.compare))
 	s.mux.Handle("GET /api/live", s.guard(func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, http.StatusOK, s.opt.Runner.Live()) }))
 	s.mux.Handle("GET /api/stream", s.guard(s.stream))
 	s.mux.Handle("POST /api/runs", s.guard(s.action(s.start)))
@@ -351,6 +352,33 @@ func (s *Server) runOne(w http.ResponseWriter, r *http.Request) {
 }
 
 func msOf(d time.Duration) float64 { return float64(d) / float64(time.Millisecond) }
+
+func (s *Server) compare(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	a, errA := s.opt.Store.Get(q.Get("a"))
+	b, errB := s.opt.Store.Get(q.Get("b"))
+	if errA != nil || errB != nil {
+		writeError(w, http.StatusNotFound, "compare needs two runs: ?a=older&b=newer")
+		return
+	}
+	tol := 0.1
+	if v := q.Get("tolerance"); v != "" {
+		f, err := strconv.ParseFloat(v, 64)
+		if err != nil || f < 0 || f > 10 {
+			writeError(w, http.StatusBadRequest, "tolerance: want a fraction such as 0.1")
+			return
+		}
+		tol = f
+	}
+	c := report.Compare(a, b, tol)
+	writeJSON(w, http.StatusOK, struct {
+		*report.Comparison
+		A         RunBrief       `json:"a"`
+		B         RunBrief       `json:"b"`
+		SpectrumA []engine.Point `json:"spectrum_a"`
+		SpectrumB []engine.Point `json:"spectrum_b"`
+	}{c, brief(a), brief(b), nonNil(a.Spectrum), nonNil(b.Spectrum)})
+}
 
 func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 	var body struct {
