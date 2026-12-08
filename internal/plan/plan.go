@@ -67,6 +67,10 @@ type Request struct {
 	// Expect lists the status codes that count as success; by default
 	// anything below 400.
 	Expect []int `json:"expect,omitempty"`
+
+	path    *Template
+	body    *Template
+	headers map[string]*Template
 }
 
 // Stage is a stretch of the test. Each stage sets either a rate or a
@@ -141,7 +145,7 @@ func Parse(b []byte) (*Plan, error) {
 	return &p, nil
 }
 
-// Validate checks the plan, fills in defaults. It
+// Validate checks the plan, fills in defaults and compiles templates. It
 // is called by Load and Parse; call it again after changing a plan.
 func (p *Plan) Validate() error {
 	var errs []error
@@ -270,9 +274,20 @@ func (r *Request) compile() error {
 			return fmt.Errorf("expect: %d is not a status code", c)
 		}
 	}
-	for k := range r.Headers {
+	var err error
+	if r.path, err = Compile(r.Path); err != nil {
+		return fmt.Errorf("path: %w", err)
+	}
+	if r.body, err = Compile(r.Body); err != nil {
+		return fmt.Errorf("body: %w", err)
+	}
+	r.headers = map[string]*Template{}
+	for k, v := range r.Headers {
 		if !validHeader(k) {
 			return fmt.Errorf("header %q: not a valid name", k)
+		}
+		if r.headers[k], err = Compile(v); err != nil {
+			return fmt.Errorf("header %s: %w", k, err)
 		}
 	}
 	return nil
@@ -378,4 +393,42 @@ func (r *Request) Expected(code int) bool {
 		}
 	}
 	return false
+}
+
+// Build makes the HTTP request for the n-th send.
+func (p *Plan) Build(r *Request, v *Vars) (*http.Request, error) {
+	target := p.base.String() + r.path.Render(v)
+	var body *strings.Reader
+	if b := r.body.Render(v); b != "" {
+		body = strings.NewReader(b)
+	}
+	var req *http.Request
+	var err error
+	if body != nil {
+		req, err = http.NewRequest(r.Method, target, body)
+	} else {
+		req, err = http.NewRequest(r.Method, target, http.NoBody)
+	}
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", "loadline")
+	for k, val := range p.Headers {
+		req.Header.Set(k, val)
+	}
+	for k, t := range r.headers {
+		req.Header.Set(k, t.Render(v))
+	}
+	if body != nil && req.Header.Get("Content-Type") == "" {
+		req.Header.Set("Content-Type", sniff(r.Body))
+	}
+	return req, nil
+}
+
+func sniff(body string) string {
+	t := strings.TrimSpace(body)
+	if strings.HasPrefix(t, "{") || strings.HasPrefix(t, "[") {
+		return "application/json"
+	}
+	return "text/plain; charset=utf-8"
 }
