@@ -11,6 +11,7 @@
     live: { render: livePage },
     runs: { render: runsPage },
     run: { render: runPage, nav: "runs" },
+    plans: { render: plansPage },
   };
 
   const state = { meta: null, live: null, route: null, seq: 0 };
@@ -362,6 +363,48 @@
     const change = d.before === 0 && d.after === 0 ? "=" : d.before === 0 ? "new" : (d.change > 0 ? "+" : "") + (d.change * 100).toFixed(1) + "%";
     const tag = d.worse ? '<span class="tag worse">worse</span>' : d.better ? '<span class="tag better">better</span>' : "";
     return `<tr><td>${esc(d.metric)}</td><td class="n">${deltaValue(d, d.before)}</td><td class="n">${deltaValue(d, d.after)}</td><td class="n">${change}</td><td>${tag}</td></tr>`;
+  }
+
+  /* ---------- plans ---------- */
+  async function plansPage() {
+    const plans = await api("/api/plans");
+    const ro = state.meta && state.meta.read_only;
+    const running = state.live && state.live.running;
+    PAGES.plans.after = () => pageEl.querySelectorAll("[data-start]").forEach((btn) => btn.addEventListener("click", () => startPlan(btn)));
+    const items = plans.map((p) => {
+      const total = p.requests.reduce((n, q) => n + q.weight, 0);
+      const mix = p.requests.map((q) => {
+        const share = q.weight / total;
+        return `<li><span>${Math.round(share * 100)}%</span><span class="w" style="--w:${share}"></span><code title="${esc(q.method + " " + q.path)}">${esc(q.method)} ${esc(q.path)}</code></li>`;
+      }).join("");
+      let last = "never run";
+      if (p.last) {
+        const [cls, word] = verdict(p.last);
+        last = `last run <a href="#/runs/${esc(p.last.id)}">${esc(when(p.last.started))}</a>, <span class="word ${cls}">${word.toLowerCase()}</span>`;
+      }
+      const facts = [`${p.model} model`, C.span(p.length), `up to ${C.num(p.peak)} ${levelWord(p.model)}`, `timeout ${p.timeout}`];
+      if (p.think) facts.push(`think ${p.think}`);
+      if (p.model === "open") facts.push(`${C.num(p.max_in_flight)} in flight at most`);
+      return `<article class="plan-row">
+        <div>
+          <h3>${esc(p.name)}</h3>
+          ${p.description ? `<p class="desc">${esc(p.description)}</p>` : ""}
+          <p class="sub">${facts.map((f) => `<span>${esc(f)}</span>`).join("")}</p>
+          <h2>Mix</h2><ul class="mix">${mix}</ul>
+          ${p.thresholds.length ? `<h2>Pass if</h2><p class="sub">${p.thresholds.map((t) => `<span><code>${esc(t)}</code></span>`).join("")}</p>` : ""}
+        </div>
+        <div class="side">
+          ${C.profile(p.profile, p.length, { peakLabel: C.num(p.peak) + " " + levelWord(p.model) })}
+          <p><code>${esc(p.base)}</code></p>
+          ${p.allowed ? "" : `<p class="refused">${esc(p.refusal)}</p>`}
+          <p>${last}</p>
+          <div class="actions"><button type="button" class="go" data-start="${esc(p.name)}" ${p.allowed && !ro && !running ? "" : "disabled"}>Start</button>
+            <a class="button" href="#/runs?plan=${encodeURIComponent(p.name)}">Runs</a></div>
+        </div>
+      </article>`;
+    }).join("");
+    return `<div class="head"><div><h1>Plans</h1><p class="sub">${plans.length} in <code>${esc(state.meta ? state.meta.plans : "")}</code>${running ? " · a run is going, so starting is off" : ""}</p></div></div>
+      ${plans.length ? items : `<p class="empty">No plans yet. A plan is a JSON file; <code>loadline check plan.json</code> tells you what it would do.</p>`}`;
   }
 
   /* ---------- start ---------- */
