@@ -41,6 +41,19 @@ func Write(w io.Writer, s *engine.Summary, format string) error {
 	return CheckFormat(format)
 }
 
+// WriteComparison writes a comparison.
+func WriteComparison(w io.Writer, c *Comparison, format string) error {
+	switch format {
+	case "json":
+		return writeJSON(w, c)
+	case "markdown":
+		return comparisonMarkdown(w, c)
+	case "text", "":
+		return comparisonText(w, c)
+	}
+	return CheckFormat(format)
+}
+
 func writeJSON(w io.Writer, v any) error {
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
@@ -200,6 +213,67 @@ func markdown(w io.Writer, s *engine.Summary) error {
 	}
 	if len(s.Errors) > 0 {
 		ew.printf("\nErrors: %s\n", counts(s.Errors))
+	}
+	return ew.err
+}
+
+func formatDelta(d Delta, v float64) string {
+	switch d.Unit {
+	case "ms":
+		return Millis(v)
+	case "%":
+		return Percent(v)
+	}
+	return strconv.FormatFloat(v, 'f', 1, 64)
+}
+
+func change(d Delta) string {
+	if d.Before == 0 && d.After == 0 {
+		return "="
+	}
+	if d.Before == 0 {
+		return "new"
+	}
+	return fmt.Sprintf("%+.1f%%", d.Change*100)
+}
+
+func mark(d Delta) string {
+	switch {
+	case d.Worse:
+		return "worse"
+	case d.Better:
+		return "better"
+	}
+	return ""
+}
+
+func comparisonText(w io.Writer, c *Comparison) error {
+	ew := &errWriter{w: w}
+	ew.printf("%s %s -> %s %s  (tolerance %.0f%%)\n\n", c.Before.Plan, c.BeforeID, c.After.Plan, c.AfterID, c.Tolerance*100)
+	tw := tabwriter.NewWriter(ew, 0, 0, 3, ' ', 0)
+	fmt.Fprintf(tw, "metric\tbefore\tafter\tchange\t\n")
+	for _, d := range c.Deltas {
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", d.Metric, formatDelta(d, d.Before), formatDelta(d, d.After), change(d), mark(d))
+	}
+	_ = tw.Flush()
+	if c.Regressed {
+		ew.printf("\nREGRESSED\n")
+	} else {
+		ew.printf("\nno regression\n")
+	}
+	return ew.err
+}
+
+func comparisonMarkdown(w io.Writer, c *Comparison) error {
+	ew := &errWriter{w: w}
+	verdict := "no regression"
+	if c.Regressed {
+		verdict = "**regressed**"
+	}
+	ew.printf("### %s: %s\n\n`%s` against `%s`, tolerance %.0f%%.\n\n", c.After.Plan, verdict, c.AfterID, c.BeforeID, c.Tolerance*100)
+	ew.printf("| metric | before | after | change | |\n|---|---:|---:|---:|---|\n")
+	for _, d := range c.Deltas {
+		ew.printf("| %s | %s | %s | %s | %s |\n", d.Metric, formatDelta(d, d.Before), formatDelta(d, d.After), change(d), mark(d))
 	}
 	return ew.err
 }
