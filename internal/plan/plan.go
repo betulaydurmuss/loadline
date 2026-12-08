@@ -90,11 +90,16 @@ type Duration struct{ time.Duration }
 // MarshalJSON writes the duration as a string.
 func (d Duration) MarshalJSON() ([]byte, error) { return json.Marshal(d.String()) }
 
-// UnmarshalJSON reads "1m30s".
+// UnmarshalJSON reads "1m30s", or a number of seconds.
 func (d *Duration) UnmarshalJSON(b []byte) error {
 	var s string
 	if err := json.Unmarshal(b, &s); err != nil {
-		return fmt.Errorf("duration: want a string like \"30s\", got %s", b)
+		var secs float64
+		if json.Unmarshal(b, &secs) != nil {
+			return fmt.Errorf("duration: want a string like \"30s\", got %s", b)
+		}
+		d.Duration = time.Duration(secs * float64(time.Second))
+		return nil
 	}
 	v, err := time.ParseDuration(s)
 	if err != nil {
