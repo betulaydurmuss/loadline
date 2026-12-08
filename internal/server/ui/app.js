@@ -12,6 +12,7 @@
     runs: { render: runsPage },
     run: { render: runPage, nav: "runs" },
     plans: { render: plansPage },
+    compare: { render: comparePage },
   };
 
   const state = { meta: null, live: null, route: null, seq: 0 };
@@ -405,6 +406,42 @@
     }).join("");
     return `<div class="head"><div><h1>Plans</h1><p class="sub">${plans.length} in <code>${esc(state.meta ? state.meta.plans : "")}</code>${running ? " · a run is going, so starting is off" : ""}</p></div></div>
       ${plans.length ? items : `<p class="empty">No plans yet. A plan is a JSON file; <code>loadline check plan.json</code> tells you what it would do.</p>`}`;
+  }
+
+  /* ---------- compare ---------- */
+  async function comparePage(route) {
+    const runs = await api("/api/runs");
+    let a = route.q.get("a"), b = route.q.get("b");
+    if (!b && runs.length) b = runs[0].id;
+    if (!a && b) {
+      const rb = runs.find((r) => r.id === b);
+      const prev = rb && runs.find((r) => r.plan === rb.plan && r.id !== rb.id && r.started < rb.started);
+      a = prev ? prev.id : (runs[1] || {}).id;
+    }
+    const opt = (sel) => runs.map((r) => `<option value="${esc(r.id)}" ${r.id === sel ? "selected" : ""}>${esc(r.plan)} · ${esc(when(r.started))}</option>`).join("");
+    PAGES.compare.after = () => {
+      const go = () => { location.hash = `#/compare?a=${encodeURIComponent($("#cmp-a").value)}&b=${encodeURIComponent($("#cmp-b").value)}`; };
+      $("#cmp-a").addEventListener("change", go);
+      $("#cmp-b").addEventListener("change", go);
+    };
+    const pickers = `<div class="pickers"><label>Before <select id="cmp-a">${opt(a)}</select></label><label>After <select id="cmp-b">${opt(b)}</select></label></div>`;
+    if (!a || !b) return `<h1>Compare</h1>${pickers}<p class="empty">Two runs are needed.</p>`;
+    const c = await api(`/api/compare?a=${encodeURIComponent(a)}&b=${encodeURIComponent(b)}`);
+    const same = c.a.plan === c.b.plan;
+    return `<div class="head"><div><h1>Compare</h1>
+        <p class="sub"><span>${c.regressed ? '<span class="word fail">worse beyond ' + Math.round(c.tolerance * 100) + "%</span>" : "nothing worse beyond " + Math.round(c.tolerance * 100) + "%"}</span>${same ? "" : "<span>different plans</span>"}</p></div></div>
+      ${pickers}
+      <div class="two">
+        <section><h2>By percentile</h2>${C.spectrum([{ cls: "before", points: c.spectrum_a }, { cls: "after", points: c.spectrum_b }])}
+          <div class="legend"><span><i class="l-before"></i><a href="#/runs/${esc(c.a.id)}">before</a></span><span><i class="l-after"></i><a href="#/runs/${esc(c.b.id)}">after</a></span></div></section>
+        <section><h2>Numbers</h2><table><thead><tr><th>Metric</th><th class="n">Before</th><th class="n">After</th><th class="n">Change</th><th></th></tr></thead>
+          <tbody>${c.deltas.map(deltaRow).join("")}</tbody></table></section>
+      </div>
+      <h2>p95 over each run</h2>
+      <div class="two">
+        <section><p class="sub"><span>before</span><span>${esc(c.a.plan)}</span><span>${esc(when(c.a.started))}</span></p>${C.spark(c.a.trace, { width: 500, height: 80 })}</section>
+        <section><p class="sub"><span>after</span><span>${esc(c.b.plan)}</span><span>${esc(when(c.b.started))}</span></p>${C.spark(c.b.trace, { width: 500, height: 80 })}</section>
+      </div>`;
   }
 
   /* ---------- start ---------- */
