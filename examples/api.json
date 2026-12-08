@@ -1,0 +1,20 @@
+{
+  "name": "api",
+  "description": "A service on this machine: a warm-up, a climb to 200 requests a second, five minutes held there.",
+  "base": "http://127.0.0.1:8080",
+  "headers": {"Accept": "application/json", "Authorization": "Bearer local-test-token"},
+  "timeout": "5s",
+  "requests": [
+    {"name": "list", "path": "/v1/items?limit=20&page={{int 1 50}}", "weight": 8},
+    {"name": "read", "path": "/v1/items/{{int 1 10000}}", "weight": 10, "expect": [200, 404]},
+    {"name": "search", "path": "/v1/search?q={{pick red green blue large small}}", "weight": 3},
+    {"name": "create", "method": "POST", "path": "/v1/items", "body": "{\"name\": \"item {{seq}}\", \"ref\": \"{{uuid}}\"}", "weight": 1, "expect": [201]}
+  ],
+  "stages": [
+    {"duration": "30s", "rate": 20},
+    {"duration": "1m", "rate": 200, "ramp": true},
+    {"duration": "5m", "rate": 200}
+  ],
+  "max_in_flight": 500,
+  "thresholds": ["p95 < 200ms", "p99 < 500ms", "errors < 0.5%", "drops < 0.1%"]
+}
