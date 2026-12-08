@@ -75,7 +75,10 @@
     const H = topH + gap + botH + axisH;
     const length = Math.max(o.length || 0, seconds.length, 1);
     const x = (t) => L + (t / length) * (W - L - R);
-    const lats = seconds.filter((s) => s.done > 0);
+    // The scale follows seconds with enough answers inside the plan; the
+    // few stragglers answered after it ends would only flatten the rest.
+    let lats = seconds.filter((s) => s.done >= 5 && s.t < length);
+    if (!lats.length) lats = seconds.filter((s) => s.done > 0);
     let latMax = 0;
     for (const s of lats) latMax = Math.max(latMax, o.p99 === false ? s.p95 : s.p99);
     if (o.limit) latMax = Math.max(latMax, o.limit * 1.1);
