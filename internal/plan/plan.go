@@ -51,9 +51,10 @@ type Plan struct {
 	Thresholds []string `json:"thresholds,omitempty"`
 	Seed       uint64   `json:"seed,omitempty"`
 
-	model string
-	base  *url.URL
-	total int
+	model  string
+	base   *url.URL
+	checks []Threshold
+	total  int
 }
 
 // Request is one kind of request in the mix.
@@ -246,6 +247,16 @@ func (p *Plan) Validate() error {
 	if length > MaxDuration {
 		bad("stages: %v in all, longer than %v", length, MaxDuration)
 	}
+
+	p.checks = p.checks[:0]
+	for _, t := range p.Thresholds {
+		c, err := ParseThreshold(t)
+		if err != nil {
+			bad("thresholds: %v", err)
+			continue
+		}
+		p.checks = append(p.checks, c)
+	}
 	return errors.Join(errs...)
 }
 
@@ -322,6 +333,9 @@ func (p *Plan) Model() string { return p.model }
 
 // URL is the base address.
 func (p *Plan) URL() *url.URL { return p.base }
+
+// Checks are the parsed thresholds.
+func (p *Plan) Checks() []Threshold { return p.checks }
 
 // Length is how long the plan runs.
 func (p *Plan) Length() time.Duration {
