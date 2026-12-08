@@ -44,7 +44,8 @@ type Plan struct {
 	Requests    []*Request        `json:"requests"`
 	Stages      []Stage           `json:"stages"`
 	// MaxInFlight bounds the requests waiting for an answer in the open
-	// model. A request due while all are busy is counted as dropped.
+	// model. A request due while all are busy waits for one, and is counted
+	// as dropped if it waited longer than the timeout.
 	MaxInFlight int `json:"max_in_flight,omitempty"`
 	// Think is the pause a user takes between requests in the closed model.
 	Think      Duration `json:"think,omitzero"`

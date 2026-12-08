@@ -166,14 +166,21 @@ func (r *run) open(ctx context.Context) {
 		}
 		select {
 		case slots <- struct{}{}:
+		case <-ctx.Done():
+			return
+		}
+		if time.Since(r.start.Add(due)) > r.p.Timeout.Duration {
+			// It waited for a free slot longer than it would have
+			// waited for an answer.
+			<-slots
+			r.rec.Drop(due)
+		} else {
 			r.wg.Add(1)
 			go func(due time.Duration) {
 				defer r.wg.Done()
 				r.send(due)
 				<-slots
 			}(due)
-		default:
-			r.rec.Drop(due)
 		}
 		due += time.Duration(float64(time.Second) / rate)
 	}
