@@ -28,6 +28,7 @@ import (
 
 func init() {
 	register(command{"serve", "host the panel: start plans, watch them live, compare runs", serveCmd})
+	register(command{"target", "run the pretend shop, something safe to load", targetCmd})
 }
 
 func serveCmd(args []string, stdout, stderr io.Writer) error {
@@ -172,6 +173,47 @@ func dirPlans(dir string, log *slog.Logger) func() ([]*plan.Plan, error) {
 		}
 		return out, nil
 	}
+}
+
+func targetCmd(args []string, stdout, stderr io.Writer) error {
+	fs := newFlags("target", stderr, "")
+	addr := fs.String("addr", "127.0.0.1:8750", "listen address")
+	listenAny := fs.Bool("listen-any", false, "permit an address other than loopback")
+	capacity := fs.Int("capacity", target.DefaultModel.Capacity, "requests worked on at once before the rest queue")
+	speed := fs.Float64("speed", 1, "divide every delay by this")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if err := checkListen(*addr, *listenAny); err != nil {
+		return err
+	}
+	if *capacity < 1 || *speed <= 0 {
+		return errors.New("-capacity and -speed must be positive")
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	shop := target.New(target.Model{Capacity: *capacity, Speed: *speed}, uint64(time.Now().UnixNano())) //nolint:gosec // seed only
+	srv := &http.Server{Handler: shop, ReadHeaderTimeout: 5 * time.Second}
+	ln, err := net.Listen("tcp", *addr)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(stdout, "pretend shop on http://%s/ (capacity %d, speed %g)\n", ln.Addr(), *capacity, *speed)
+	for _, rt := range target.Routes {
+		fmt.Fprintf(stdout, "  %-5s %-16s about %s\n", rt.Method, rt.Pattern, rt.Median)
+	}
+	errc := make(chan error, 1)
+	go func() { errc <- srv.Serve(ln) }()
+	select {
+	case err := <-errc:
+		return err
+	case <-ctx.Done():
+	}
+	shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	st := shop.Stats()
+	fmt.Fprintf(stdout, "served %d requests, at most %d at once\n", st.Served, st.Peak)
+	return srv.Shutdown(shutdown)
 }
 
 // checkListen refuses an address outside loopback unless allowed.
