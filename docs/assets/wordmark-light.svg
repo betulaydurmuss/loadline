@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="460" height="96" viewBox="0 0 460 96">
+  <path d="M8 66 H40 L54 22 L72 58 L84 40 L94 50 H124" fill="none" stroke="#e8590c" stroke-width="6" stroke-linejoin="round" stroke-linecap="round"/>
+  <text x="140" y="64" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="50" font-weight="600" letter-spacing="-1.5" fill="#1c1c1a">loadline</text>
+  <text x="142" y="88" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="14" letter-spacing="0.4" fill="#85837b">steady, measured load for HTTP services</text>
+</svg>
