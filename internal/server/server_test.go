@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -40,8 +41,10 @@ func setup(t *testing.T, opt Options) *fixture {
 	}
 	ps = append(ps, away)
 	st, _ := store.Open("", 0)
-	if err := demo.Seed(st, ps, time.Now(), 1); err != nil {
-		t.Fatal(err)
+	for _, s := range seeded(t, ps) {
+		if err := st.Add(s); err != nil {
+			t.Fatal(err)
+		}
 	}
 	f := &fixture{store: st, plans: ps, release: make(chan struct{})}
 	f.runner = NewRunner(st, guard.Loopback(), nil)
@@ -65,6 +68,26 @@ func setup(t *testing.T, opt Options) *fixture {
 	t.Cleanup(f.srv.Close)
 	return f
 }
+
+// seeded works out the demo history once for all tests.
+var seeded = func() func(*testing.T, []*plan.Plan) []*engine.Summary {
+	var (
+		once sync.Once
+		runs []*engine.Summary
+		err  error
+	)
+	return func(t *testing.T, ps []*plan.Plan) []*engine.Summary {
+		once.Do(func() {
+			st, _ := store.Open("", 0)
+			err = demo.Seed(st, ps, time.Now(), 1)
+			runs = st.List()
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return runs
+	}
+}()
 
 func (f *fixture) do(t *testing.T, method, path string, body string, action bool) (*http.Response, []byte) {
 	t.Helper()
