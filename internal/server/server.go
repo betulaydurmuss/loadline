@@ -176,6 +176,18 @@ func viewPlan(p *plan.Plan) PlanView {
 	for _, r := range p.Requests {
 		v.Requests = append(v.Requests, RequestView{Name: r.Name, Method: r.Method, Path: r.Path, Weight: r.Weight, Body: r.Body != ""})
 	}
+	// The profile: the level at every stage boundary, and at both ends of
+	// a step, so the panel can draw it with straight lines.
+	var at time.Duration
+	v.Profile = [][2]float64{{0, p.Level(0)}}
+	for _, st := range p.Stages {
+		at += st.Duration.Duration
+		end := at - time.Millisecond
+		v.Profile = append(v.Profile, [2]float64{end.Seconds(), p.Level(end)})
+		if lv := p.Level(at); at < p.Length() {
+			v.Profile = append(v.Profile, [2]float64{at.Seconds(), lv})
+		}
+	}
 	return v
 }
 
