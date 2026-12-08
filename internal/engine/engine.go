@@ -289,7 +289,7 @@ func (r *run) send(due time.Duration) {
 	end := time.Now()
 	if err != nil {
 		s.Err = Classify(err)
-		if s.Err == ErrCanceled && r.ctx.Err() != nil {
+		if r.ctx.Err() != nil {
 			return // stopped by the caller; not a failure of the target
 		}
 	}
