@@ -1,0 +1,190 @@
+// Package report writes runs and comparisons for people and for other
+// tools: plain text, Markdown or JSON.
+package report
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"sort"
+	"strconv"
+	"strings"
+	"text/tabwriter"
+
+	"github.com/betulaydurmuss/loadline/internal/engine"
+	"github.com/betulaydurmuss/loadline/internal/plan"
+)
+
+// Formats Write knows.
+var Formats = []string{"text", "json"}
+
+// CheckFormat rejects an unknown format.
+func CheckFormat(f string) error {
+	for _, k := range Formats {
+		if f == k {
+			return nil
+		}
+	}
+	return fmt.Errorf("format %q: want text or json", f)
+}
+
+// Write writes a run.
+func Write(w io.Writer, s *engine.Summary, format string) error {
+	switch format {
+	case "json":
+		return writeJSON(w, s)
+	case "text", "":
+		return text(w, s)
+	}
+	return CheckFormat(format)
+}
+
+func writeJSON(w io.Writer, v any) error {
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", "  ")
+	return enc.Encode(v)
+}
+
+// Millis writes a latency.
+func Millis(v float64) string { return plan.FormatMillis(v) }
+
+// Count writes a whole number with thin groups: 18 213.
+func Count(n uint64) string {
+	s := strconv.FormatUint(n, 10)
+	if len(s) <= 4 {
+		return s
+	}
+	var b strings.Builder
+	for i, c := range s {
+		if i > 0 && (len(s)-i)%3 == 0 {
+			b.WriteByte(' ')
+		}
+		b.WriteRune(c)
+	}
+	return b.String()
+}
+
+// Percent writes a fraction as a percentage.
+func Percent(f float64) string {
+	switch {
+	case f == 0:
+		return "0%"
+	case f < 0.0001:
+		return "<0.01%"
+	case f < 0.1:
+		return strconv.FormatFloat(f*100, 'f', 2, 64) + "%"
+	}
+	return strconv.FormatFloat(f*100, 'f', 1, 64) + "%"
+}
+
+// Bytes writes a size.
+func Bytes(n int64) string {
+	switch {
+	case n < 1<<10:
+		return strconv.FormatInt(n, 10) + " B"
+	case n < 1<<20:
+		return strconv.FormatFloat(float64(n)/(1<<10), 'f', 1, 64) + " KB"
+	case n < 1<<30:
+		return strconv.FormatFloat(float64(n)/(1<<20), 'f', 1, 64) + " MB"
+	}
+	return strconv.FormatFloat(float64(n)/(1<<30), 'f', 2, 64) + " GB"
+}
+
+// Verdict is PASS or FAIL, or STOPPED for a run cut short.
+func Verdict(s *engine.Summary) string {
+	switch {
+	case s.Stopped:
+		return "STOPPED"
+	case s.Pass:
+		return "PASS"
+	}
+	return "FAIL"
+}
+
+func percentiles(p engine.Percentiles) string {
+	return fmt.Sprintf("p50 %s  p90 %s  p95 %s  p99 %s  p99.9 %s  max %s",
+		Millis(p.P50), Millis(p.P90), Millis(p.P95), Millis(p.P99), Millis(p.P999), Millis(p.Max))
+}
+
+// keys returns a map's keys, numbers before words.
+func keys(m map[string]uint64) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}
+
+func counts(m map[string]uint64) string {
+	var parts []string
+	for _, k := range keys(m) {
+		parts = append(parts, k+" "+Count(m[k]))
+	}
+	if len(parts) == 0 {
+		return "none"
+	}
+	return strings.Join(parts, "   ")
+}
+
+func text(w io.Writer, s *engine.Summary) error {
+	ew := &errWriter{w: w}
+	ew.printf("%s  %s model  %s  %.1fs", s.Plan, s.Model, s.Base, s.Elapsed)
+	if s.Stopped {
+		ew.printf(" of %.0fs (stopped)", s.Length)
+	}
+	ew.printf("\n\n")
+	tw := tabwriter.NewWriter(ew, 0, 0, 3, ' ', 0)
+	fmt.Fprintf(tw, "requests\t%s (%.1f/s)   ok %s   failed %s (%s)   dropped %s\n",
+		Count(s.Requests), s.RPS, Count(s.OK), Count(s.Failed), Percent(s.Metric("errors")), Count(s.Dropped))
+	fmt.Fprintf(tw, "latency\t%s\n", percentiles(s.Latency))
+	fmt.Fprintf(tw, "service\t%s\n", percentiles(s.Service))
+	fmt.Fprintf(tw, "first byte\tp50 %s  p95 %s  p99 %s\n", Millis(s.TTFB.P50), Millis(s.TTFB.P95), Millis(s.TTFB.P99))
+	fmt.Fprintf(tw, "statuses\t%s\n", counts(s.Statuses))
+	if len(s.Errors) > 0 {
+		fmt.Fprintf(tw, "errors\t%s\n", counts(s.Errors))
+	}
+	fmt.Fprintf(tw, "received\t%s over %s new and %s reused connections\n", Bytes(s.Bytes), Count(s.Connections.New), Count(s.Connections.Reused))
+	_ = tw.Flush()
+	if len(s.PerRequest) > 1 {
+		ew.printf("\n")
+		tw = tabwriter.NewWriter(ew, 0, 0, 2, ' ', tabwriter.AlignRight)
+		fmt.Fprintf(tw, "request\tcount\tfailed\tp50\tp95\tp99\t\n")
+		for _, r := range s.PerRequest {
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t\n", r.Name, Count(r.Count), Count(r.Failed), Millis(r.Latency.P50), Millis(r.Latency.P95), Millis(r.Latency.P99))
+		}
+		_ = tw.Flush()
+	}
+	if len(s.Checks) > 0 {
+		ew.printf("\n")
+		tw = tabwriter.NewWriter(ew, 0, 0, 3, ' ', 0)
+		for _, c := range s.Checks {
+			mark := "pass"
+			if !c.Pass {
+				mark = "FAIL"
+			}
+			fmt.Fprintf(tw, "%s\t%s\t%s\n", mark, c.Raw, c.Display)
+		}
+		_ = tw.Flush()
+	}
+	ew.printf("\n%s\n", Verdict(s))
+	return ew.err
+}
+
+type errWriter struct {
+	w   io.Writer
+	err error
+}
+
+func (e *errWriter) Write(p []byte) (int, error) {
+	if e.err != nil {
+		return 0, e.err
+	}
+	n, err := e.w.Write(p)
+	e.err = err
+	return n, err
+}
+
+func (e *errWriter) printf(format string, args ...any) {
+	_, _ = fmt.Fprintf(e, format, args...)
+}
