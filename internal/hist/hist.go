@@ -77,6 +77,40 @@ func (h *H) RecordN(d time.Duration, n uint64) {
 	h.sum += float64(v) * float64(n)
 }
 
+// Merge adds every value of o.
+func (h *H) Merge(o *H) {
+	if o == nil || o.n == 0 {
+		return
+	}
+	if len(o.counts) > len(h.counts) {
+		grown := make([]uint64, len(o.counts))
+		copy(grown, h.counts)
+		h.counts = grown
+	}
+	for i, c := range o.counts {
+		h.counts[i] += c
+	}
+	if h.n == 0 || o.min < h.min {
+		h.min = o.min
+	}
+	h.max = max(h.max, o.max)
+	h.n += o.n
+	h.sum += o.sum
+}
+
+// Reset empties the histogram and keeps its memory.
+func (h *H) Reset() {
+	clear(h.counts)
+	h.n, h.sum, h.min, h.max = 0, 0, 0, 0
+}
+
+// Clone returns an independent copy.
+func (h *H) Clone() *H {
+	c := *h
+	c.counts = append([]uint64(nil), h.counts...)
+	return &c
+}
+
 // Count is the number of values recorded.
 func (h *H) Count() uint64 { return h.n }
 
