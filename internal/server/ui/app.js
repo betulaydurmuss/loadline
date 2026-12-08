@@ -371,12 +371,15 @@
     const plans = await api("/api/plans");
     const ro = state.meta && state.meta.read_only;
     const running = state.live && state.live.running;
-    PAGES.plans.after = () => pageEl.querySelectorAll("[data-start]").forEach((btn) => btn.addEventListener("click", () => startPlan(btn)));
+    PAGES.plans.after = () => {
+      pageEl.querySelectorAll("[data-start]").forEach((btn) => btn.addEventListener("click", () => startPlan(btn)));
+      pageEl.querySelectorAll("[data-w]").forEach((el) => { el.style.width = (parseFloat(el.dataset.w) * 100).toFixed(1) + "%"; });
+    };
     const items = plans.map((p) => {
       const total = p.requests.reduce((n, q) => n + q.weight, 0);
       const mix = p.requests.map((q) => {
         const share = q.weight / total;
-        return `<li><span>${Math.round(share * 100)}%</span><span class="w" style="--w:${share}"></span><code title="${esc(q.method + " " + q.path)}">${esc(q.method)} ${esc(q.path)}</code></li>`;
+        return `<li><span>${Math.round(share * 100)}%</span><span class="w"><i data-w="${share}"></i></span><code title="${esc(q.method + " " + q.path)}">${esc(q.method)} ${esc(q.path)}</code></li>`;
       }).join("");
       let last = "never run";
       if (p.last) {
@@ -439,8 +442,8 @@
       </div>
       <h2>p95 over each run</h2>
       <div class="two">
-        <section><p class="sub"><span>before</span><span>${esc(c.a.plan)}</span><span>${esc(when(c.a.started))}</span></p>${C.spark(c.a.trace, { width: 500, height: 80 })}</section>
-        <section><p class="sub"><span>after</span><span>${esc(c.b.plan)}</span><span>${esc(when(c.b.started))}</span></p>${C.spark(c.b.trace, { width: 500, height: 80 })}</section>
+        <section class="trace"><p class="sub"><span>before</span><span>${esc(c.a.plan)}</span><span>${esc(when(c.a.started))}</span></p>${C.spark(c.a.trace, { width: 500, height: 80 })}</section>
+        <section class="trace"><p class="sub"><span>after</span><span>${esc(c.b.plan)}</span><span>${esc(when(c.b.started))}</span></p>${C.spark(c.b.trace, { width: 500, height: 80 })}</section>
       </div>`;
   }
 
