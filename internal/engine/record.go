@@ -241,6 +241,7 @@ type Summary struct {
 	Connections Connections       `json:"connections"`
 	PerRequest  []RequestSummary  `json:"per_request"`
 	Seconds     []Second          `json:"seconds"`
+	Spectrum    []Point           `json:"spectrum"`
 	Checks      []Check           `json:"checks"`
 	Pass        bool              `json:"pass"`
 	Histogram   *hist.H           `json:"histogram"`
@@ -263,6 +264,13 @@ type RequestSummary struct {
 	Latency Percentiles `json:"latency"`
 }
 
+// Point is a place on the percentile spectrum: the fraction Q of requests
+// answered within Ms milliseconds.
+type Point struct {
+	Q  float64 `json:"q"`
+	Ms float64 `json:"ms"`
+}
+
 // Check is a threshold and how the run fared against it.
 type Check struct {
 	plan.Threshold
@@ -270,6 +278,10 @@ type Check struct {
 	Display string  `json:"display"`
 	Pass    bool    `json:"pass"`
 }
+
+// spectrum is where the percentile curve is sampled: evenly on a scale of
+// nines, from the median to 99.99%.
+var spectrum = []float64{0, 0.25, 0.5, 0.6, 0.7, 0.75, 0.8, 0.85, 0.9, 0.925, 0.95, 0.96, 0.97, 0.98, 0.99, 0.995, 0.999, 0.9995, 0.9999, 1}
 
 // Summary builds the result. Thresholds are checked against it.
 func (r *Recorder) Summary(p *plan.Plan, started, ended time.Time) *Summary {
@@ -307,6 +319,11 @@ func (r *Recorder) Summary(p *plan.Plan, started, ended time.Time) *Summary {
 	s.Seconds = []Second{}
 	for t := range r.seconds {
 		s.Seconds = append(s.Seconds, r.seconds[t].view(t, p.Level(time.Duration(t)*time.Second+time.Second/2)))
+	}
+	if r.done > 0 {
+		for _, q := range spectrum {
+			s.Spectrum = append(s.Spectrum, Point{Q: q, Ms: ms(r.latency.Quantile(q))})
+		}
 	}
 	s.check(p.Checks())
 	return s
