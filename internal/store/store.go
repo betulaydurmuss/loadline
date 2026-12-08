@@ -159,6 +159,35 @@ func (s *Store) Get(id string) (*engine.Summary, error) {
 	return nil, ErrNotFound
 }
 
+// Previous returns the latest run of the same plan that started before
+// the given one, or nil.
+func (s *Store) Previous(sum *engine.Summary) *engine.Summary {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, r := range s.sorted() {
+		if r.Plan == sum.Plan && r.ID != sum.ID && r.Started.Before(sum.Started) {
+			return r
+		}
+	}
+	return nil
+}
+
+// Delete forgets a run.
+func (s *Store) Delete(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.runs[id]; !ok {
+		return ErrNotFound
+	}
+	if s.dir != "" {
+		if err := os.Remove(filepath.Join(s.dir, id+".json")); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	delete(s.runs, id)
+	return nil
+}
+
 // Len is the number of runs kept.
 func (s *Store) Len() int {
 	s.mu.RLock()
