@@ -9,6 +9,7 @@
 
   const PAGES = {
     live: { render: livePage },
+    runs: { render: runsPage },
   };
 
   const state = { meta: null, live: null, route: null, seq: 0 };
@@ -255,6 +256,39 @@
       }
     }
     return {};
+  }
+
+  /* ---------- runs ---------- */
+  async function runsPage(route) {
+    const plan = route.q.get("plan") || "";
+    const [runs, plans] = await Promise.all([api("/api/runs" + (plan ? "?plan=" + encodeURIComponent(plan) : "")), api("/api/plans")]);
+    const names = [...new Set(plans.map((p) => p.name).concat(runs.map((r) => r.plan)))].sort();
+    PAGES.runs.after = () => {
+      $("#runs-plan").addEventListener("change", (e) => {
+        location.hash = "#/runs" + (e.target.value ? "?plan=" + encodeURIComponent(e.target.value) : "");
+      });
+      rowLinks(pageEl);
+    };
+    const rows = runs.map((r) => {
+      const [cls, word] = verdict(r);
+      return `<tr data-href="#/runs/${esc(r.id)}">
+        <td><span class="word ${cls}">${word}</span></td>
+        <td>${esc(r.plan)}</td>
+        <td>${esc(when(r.started))}</td>
+        <td class="n hide-sm">${C.span(r.elapsed)}</td>
+        <td class="n">${C.num(r.requests)}</td>
+        <td class="n hide-sm">${C.rate(r.rps)}</td>
+        <td class="n lat">${C.ms(r.p95)}</td>
+        <td class="n hide-sm">${C.ms(r.p99)}</td>
+        <td class="n ${r.errors > 0.01 ? "bad" : ""}">${C.pct(r.errors)}</td>
+        <td class="hide-sm">${C.spark(r.trace)}</td>
+      </tr>`;
+    }).join("");
+    return `<div class="head"><div><h1>Runs</h1><p class="sub">${C.num(runs.length)} ${plan ? "of " + esc(plan) : "kept"}, newest first.</p></div>
+      <div class="actions"><select id="runs-plan" aria-label="Plan"><option value="">every plan</option>${names.map((n) => `<option ${n === plan ? "selected" : ""}>${esc(n)}</option>`).join("")}</select></div></div>
+      ${runs.length ? `<h2>&nbsp;</h2><table>
+        <thead><tr><th></th><th>Plan</th><th>Started</th><th class="n hide-sm">Took</th><th class="n">Requests</th><th class="n hide-sm">Per second</th><th class="n">p95</th><th class="n hide-sm">p99</th><th class="n">Failed</th><th class="hide-sm">p95 over the run</th></tr></thead>
+        <tbody>${rows}</tbody></table>` : `<p class="empty">No runs yet.</p>`}`;
   }
 
   /* ---------- start ---------- */
