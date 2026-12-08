@@ -353,3 +353,29 @@ func (p *Plan) Peak() float64 {
 	}
 	return m
 }
+
+// Pick chooses a request in proportion to the weights; u is uniform in
+// [0, 1).
+func (p *Plan) Pick(u float64) *Request {
+	n := int(u * float64(p.total))
+	for _, r := range p.Requests {
+		if n < r.Weight {
+			return r
+		}
+		n -= r.Weight
+	}
+	return p.Requests[len(p.Requests)-1]
+}
+
+// Expected tells whether a status code counts as success.
+func (r *Request) Expected(code int) bool {
+	if len(r.Expect) == 0 {
+		return code >= 200 && code < 400
+	}
+	for _, c := range r.Expect {
+		if c == code {
+			return true
+		}
+	}
+	return false
+}
