@@ -16,7 +16,7 @@ import (
 )
 
 // Formats Write knows.
-var Formats = []string{"text", "json"}
+var Formats = []string{"text", "markdown", "json"}
 
 // CheckFormat rejects an unknown format.
 func CheckFormat(f string) error {
@@ -25,7 +25,7 @@ func CheckFormat(f string) error {
 			return nil
 		}
 	}
-	return fmt.Errorf("format %q: want text or json", f)
+	return fmt.Errorf("format %q: want text, markdown or json", f)
 }
 
 // Write writes a run.
@@ -33,6 +33,8 @@ func Write(w io.Writer, s *engine.Summary, format string) error {
 	switch format {
 	case "json":
 		return writeJSON(w, s)
+	case "markdown":
+		return markdown(w, s)
 	case "text", "":
 		return text(w, s)
 	}
@@ -168,6 +170,37 @@ func text(w io.Writer, s *engine.Summary) error {
 		_ = tw.Flush()
 	}
 	ew.printf("\n%s\n", Verdict(s))
+	return ew.err
+}
+
+func markdown(w io.Writer, s *engine.Summary) error {
+	ew := &errWriter{w: w}
+	ew.printf("### %s: %s\n\n", s.Plan, Verdict(s))
+	ew.printf("%s requests in %.1fs against `%s` (%s model), %.1f per second, %s failed, %s dropped.\n\n",
+		Count(s.Requests), s.Elapsed, s.Base, s.Model, s.RPS, Percent(s.Metric("errors")), Count(s.Dropped))
+	ew.printf("| | p50 | p90 | p95 | p99 | p99.9 | max |\n|---|---:|---:|---:|---:|---:|---:|\n")
+	row := func(name string, p engine.Percentiles) {
+		ew.printf("| %s | %s | %s | %s | %s | %s | %s |\n", name, Millis(p.P50), Millis(p.P90), Millis(p.P95), Millis(p.P99), Millis(p.P999), Millis(p.Max))
+	}
+	row("latency", s.Latency)
+	for _, r := range s.PerRequest {
+		if len(s.PerRequest) > 1 {
+			row("`"+r.Name+"`", r.Latency)
+		}
+	}
+	if len(s.Checks) > 0 {
+		ew.printf("\n| threshold | actual | |\n|---|---:|---|\n")
+		for _, c := range s.Checks {
+			mark := "pass"
+			if !c.Pass {
+				mark = "**fail**"
+			}
+			ew.printf("| `%s` | %s | %s |\n", c.Raw, c.Display, mark)
+		}
+	}
+	if len(s.Errors) > 0 {
+		ew.printf("\nErrors: %s\n", counts(s.Errors))
+	}
 	return ew.err
 }
 
