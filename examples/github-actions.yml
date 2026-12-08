@@ -1,0 +1,41 @@
+# Load the service under test in CI and fail the job when it misses the
+# plan's thresholds or got more than 10% slower than the last run on main.
+name: load
+on:
+  pull_request:
+  push:
+    branches: [main]
+jobs:
+  load:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.25"
+      - name: Start the service
+        run: |
+          go build -o service ./cmd/service
+          ./service -addr 127.0.0.1:8080 &
+          for i in $(seq 1 30); do curl -fs http://127.0.0.1:8080/healthz && break; sleep 1; done
+      - name: Install loadline
+        run: go install github.com/betulaydurmuss/loadline/cmd/loadline@latest
+      - name: Run the plan
+        run: |
+          loadline run -quiet -out result.json -format markdown load/api.json >> "$GITHUB_STEP_SUMMARY"
+      - name: Fetch the last result from main
+        if: github.event_name == 'pull_request'
+        uses: dawidd6/action-download-artifact@v6
+        with:
+          branch: main
+          name: load-result
+          path: baseline
+          if_no_artifact_found: warn
+      - name: Compare with main
+        if: github.event_name == 'pull_request' && hashFiles('baseline/result.json') != ''
+        run: loadline compare -format markdown baseline/result.json result.json >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: github.ref == 'refs/heads/main'
+        with:
+          name: load-result
+          path: result.json
