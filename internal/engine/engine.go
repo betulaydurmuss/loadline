@@ -271,11 +271,13 @@ func (r *run) send(due time.Duration) {
 		r.rec.Add(s)
 		return
 	}
-	var sent, first time.Time
+	// The transport may call these from its own goroutines.
+	var sent, first atomic.Int64
+	var reused atomic.Bool
 	trace := &httptrace.ClientTrace{
-		GotConn:              func(info httptrace.GotConnInfo) { s.Reused = info.Reused },
-		WroteRequest:         func(httptrace.WroteRequestInfo) { sent = time.Now() },
-		GotFirstResponseByte: func() { first = time.Now() },
+		GotConn:              func(info httptrace.GotConnInfo) { reused.Store(info.Reused) },
+		WroteRequest:         func(httptrace.WroteRequestInfo) { sent.Store(time.Now().UnixNano()) },
+		GotFirstResponseByte: func() { first.Store(time.Now().UnixNano()) },
 	}
 	began := time.Now()
 	resp, err := r.client.Do(httpReq.WithContext(httptrace.WithClientTrace(r.ctx, trace)))
@@ -294,8 +296,9 @@ func (r *run) send(due time.Duration) {
 	s.OK = s.Err == "" && req.Expected(s.Status)
 	s.Latency = end.Sub(r.start.Add(due))
 	s.Service = end.Sub(began)
-	if !first.IsZero() && !sent.IsZero() {
-		s.TTFB = first.Sub(sent)
+	s.Reused = reused.Load()
+	if f, w := first.Load(), sent.Load(); f > 0 && w > 0 && f >= w {
+		s.TTFB = time.Duration(f - w)
 	}
 	r.rec.Add(s)
 }
