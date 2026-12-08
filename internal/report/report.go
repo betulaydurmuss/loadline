@@ -278,6 +278,18 @@ func comparisonMarkdown(w io.Writer, c *Comparison) error {
 	return ew.err
 }
 
+// Progress writes one line for a second of a running test.
+func Progress(w io.Writer, t engine.Tick) error {
+	s := t.Second
+	level := fmt.Sprintf("rate %5.0f/s", s.Level)
+	if t.Users > 0 {
+		level = fmt.Sprintf("users %4d", t.Users)
+	}
+	_, err := fmt.Fprintf(w, "%5ds  %s  done %6s  p95 %8s  p99 %8s  failed %4s  dropped %4s  in flight %d\n",
+		s.T+1, level, Count(s.Done), Millis(s.P95), Millis(s.P99), Count(s.Failed), Count(s.Dropped), t.InFlight)
+	return err
+}
+
 type errWriter struct {
 	w   io.Writer
 	err error
