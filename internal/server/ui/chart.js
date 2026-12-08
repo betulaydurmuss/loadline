@@ -240,11 +240,11 @@
     for (const p of points) max = Math.max(max, p[1]);
     max = max || 1;
     const x = (t) => (t / (length || 1)) * (W - 2) + 1;
-    const y = (v) => H - 14 - (v / max) * (H - 20);
+    const y = (v) => H - 14 - (v / max) * (H - 30);
     const pts = points.map((p) => [x(p[0]), y(p[1])]);
     const area = path([[x(0), H - 14], ...pts, [x(length), H - 14]]) + "Z";
     return `<svg class="chart mini" viewBox="0 0 ${W} ${H}" aria-label="Load over time"><path class="done" d="${area}"/><path class="outline" d="${path(pts)}"/>` +
-      `<text x="1" y="${H - 2}">0:00</text><text x="${W - 1}" y="${H - 2}" text-anchor="end">${clock(length)}</text><text x="${W - 1}" y="10" text-anchor="end">${esc(o.peakLabel || num(max))}</text></svg>`;
+      `<text x="1" y="${H - 2}">0:00</text><text x="${W - 1}" y="${H - 2}" text-anchor="end">${clock(length)}</text><text x="1" y="10">${esc(o.peakLabel || num(max))}</text></svg>`;
   }
 
   window.Chart = { esc, ms, num, rate, pct, clock, span, nice, loadLine, spectrum, histogram, spark, profile };
