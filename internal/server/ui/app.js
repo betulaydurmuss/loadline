@@ -10,6 +10,7 @@
   const PAGES = {
     live: { render: livePage },
     runs: { render: runsPage },
+    run: { render: runPage, nav: "runs" },
   };
 
   const state = { meta: null, live: null, route: null, seq: 0 };
@@ -289,6 +290,78 @@
       ${runs.length ? `<h2>&nbsp;</h2><table>
         <thead><tr><th></th><th>Plan</th><th>Started</th><th class="n hide-sm">Took</th><th class="n">Requests</th><th class="n hide-sm">Per second</th><th class="n">p95</th><th class="n hide-sm">p99</th><th class="n">Failed</th><th class="hide-sm">p95 over the run</th></tr></thead>
         <tbody>${rows}</tbody></table>` : `<p class="empty">No runs yet.</p>`}`;
+  }
+
+  /* ---------- one run ---------- */
+  async function runPage(route) {
+    const r = await api("/api/runs/" + encodeURIComponent(route.id));
+    const [cls, word] = verdict(r);
+    const errRate = r.requests ? r.failed / r.requests : 0;
+    const plans = await api("/api/plans").catch(() => []);
+    const p = plans.find((x) => x.name === r.plan);
+    const profile = p ? p.profile : null;
+    PAGES.run.after = () => {
+      rowLinks(pageEl);
+      const del = $("#run-delete");
+      if (del) del.addEventListener("click", async () => {
+        if (!confirm("Delete this run?")) return;
+        try { await api("/api/runs/" + encodeURIComponent(r.id), { method: "DELETE" }); location.hash = "#/runs"; } catch (e) { alert(e.message); }
+      });
+    };
+    const checks = r.checks.length ? `<ul class="checks">${r.checks.map((c) => `<li><span class="word ${c.pass ? "pass" : "fail"}">${c.pass ? "pass" : "fail"}</span><code>${esc(c.raw)}</code><span>${esc(c.display)}</span></li>`).join("")}</ul>` : `<p class="empty">The plan sets no thresholds.</p>`;
+    const per = r.per_request.map((q) => `<tr><td>${esc(q.name)}</td><td class="hide-sm"><code>${esc(q.method)} ${esc(q.path)}</code></td><td class="n">${C.num(q.count)}</td><td class="n ${q.failed ? "bad" : ""}">${C.num(q.failed)}</td><td class="n">${C.ms(q.latency.p50)}</td><td class="n lat">${C.ms(q.latency.p95)}</td><td class="n">${C.ms(q.latency.p99)}</td></tr>`).join("");
+    const statuses = r.status_list.map((s) => `<span class="${+s.label >= 400 ? "bad" : ""}"><b>${esc(s.label)}</b>${C.num(s.n)}</span>`).join("") || "none";
+    const errors = r.error_list.map((s) => `<span class="bad"><b>${esc(s.label)}</b>${C.num(s.n)}</span>`).join("");
+    let against = "";
+    if (r.against) {
+      const rows = r.against.deltas.filter((d) => d.metric !== "max").map((d) => deltaRow(d)).join("");
+      against = `<h2>Against the run before</h2>
+        <p class="sub"><span><a href="#/runs/${esc(r.previous)}">${esc(r.previous)}</a></span><span>${r.against.regressed ? '<span class="word fail">worse beyond 10%</span>' : "nothing worse beyond 10%"}</span><span><a href="#/compare?a=${esc(r.previous)}&b=${esc(r.id)}">compare in full</a></span></p>
+        <table><thead><tr><th>Metric</th><th class="n">Before</th><th class="n">This run</th><th class="n">Change</th><th></th></tr></thead><tbody>${rows}</tbody></table>`;
+    }
+    const ro = state.meta && state.meta.read_only;
+    return `<div class="head"><div><h1>${esc(r.plan)}<span class="verdict ${cls}">${word.toUpperCase()}</span></h1>
+        <p class="sub"><span>${esc(when(r.started))}</span><span>${esc(r.model)} model</span><span>${C.span(r.elapsed)}${r.stopped ? " of " + C.span(r.length) : ""}</span><span>${esc(r.base)}</span>${r.simulated ? "<span>simulated</span>" : ""}</p></div>
+        <div class="actions">${r.previous ? `<a class="button" href="#/compare?a=${esc(r.previous)}&b=${esc(r.id)}">Compare with previous</a>` : ""}${ro ? "" : `<button type="button" id="run-delete">Delete</button>`}</div></div>
+      <div class="figures">
+        ${figure(C.num(r.requests), C.rate(r.rps) + " per second")}
+        ${figure(C.ms(r.latency.p50), "p50")}
+        ${figure(C.ms(r.latency.p95), "p95", "lat")}
+        ${figure(C.ms(r.latency.p99), "p99", "lat")}
+        ${figure(C.pct(errRate), C.num(r.failed) + " failed, " + C.num(r.dropped) + " dropped", errRate > 0.01 ? "bad" : "")}
+      </div>
+      ${C.loadLine(r.seconds, Object.assign({ length: Math.max(r.length, r.elapsed), profile, model: r.model }, limitFor(r.checks)))}
+      <div class="legend"><span><i class="l-p95"></i>p95</span><span><i class="l-p99"></i>p99</span><span><i class="l-p50"></i>p50</span><span><i class="l-done"></i>answered per second</span><span><i class="l-fail"></i>failed</span>${profile ? '<span><i class="l-profile"></i>planned</span>' : ""}</div>
+      <div class="two">
+        <section><h2>By percentile</h2>${C.spectrum([{ cls: "after", points: r.spectrum }])}</section>
+        <section><h2>Distribution</h2>${C.histogram(r.buckets)}</section>
+      </div>
+      <div class="two">
+        <section><h2>Thresholds</h2>${checks}</section>
+        <section><h2>Answers</h2>
+          <div class="counts">${statuses}</div>
+          ${errors ? `<h2>No answer</h2><div class="counts">${errors}</div>` : ""}
+          <h2>Timing</h2>
+          <dl class="kv">
+            <dt>Service time</dt><dd>p50 ${C.ms(r.service.p50)} · p99 ${C.ms(r.service.p99)}</dd>
+            <dt>First byte</dt><dd>p50 ${C.ms(r.ttfb.p50)} · p99 ${C.ms(r.ttfb.p99)}</dd>
+            <dt>Connections</dt><dd>${C.num(r.connections.new)} opened, ${C.num(r.connections.reused)} reused</dd>
+          </dl>
+        </section>
+      </div>
+      <h2>Requests</h2>
+      <table><thead><tr><th>Request</th><th class="hide-sm"></th><th class="n">Count</th><th class="n">Failed</th><th class="n">p50</th><th class="n">p95</th><th class="n">p99</th></tr></thead><tbody>${per}</tbody></table>
+      ${against}`;
+  }
+  function deltaValue(d, v) {
+    if (d.unit === "ms") return C.ms(v);
+    if (d.unit === "%") return C.pct(v);
+    return C.rate(v);
+  }
+  function deltaRow(d) {
+    const change = d.before === 0 && d.after === 0 ? "=" : d.before === 0 ? "new" : (d.change > 0 ? "+" : "") + (d.change * 100).toFixed(1) + "%";
+    const tag = d.worse ? '<span class="tag worse">worse</span>' : d.better ? '<span class="tag better">better</span>' : "";
+    return `<tr><td>${esc(d.metric)}</td><td class="n">${deltaValue(d, d.before)}</td><td class="n">${deltaValue(d, d.after)}</td><td class="n">${change}</td><td>${tag}</td></tr>`;
   }
 
   /* ---------- start ---------- */
