@@ -46,11 +46,11 @@
   function when(iso) {
     const d = new Date(iso);
     const days = Math.floor((startOfDay(new Date()) - startOfDay(d)) / 864e5);
-    const time = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    const time = d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
     if (days === 0) return "today " + time;
     if (days === 1) return "yesterday " + time;
-    if (days < 7) return d.toLocaleDateString([], { weekday: "long" }) + " " + time;
-    return d.toLocaleDateString([], { day: "numeric", month: "short" }) + " " + time;
+    if (days < 7) return d.toLocaleDateString("en-GB", { weekday: "long" }) + " " + time;
+    return d.toLocaleDateString("en-GB", { day: "numeric", month: "short" }) + " " + time;
   }
   function startOfDay(d) { return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime(); }
   function verdict(r) {
