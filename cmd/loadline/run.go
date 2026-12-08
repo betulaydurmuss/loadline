@@ -16,6 +16,7 @@ import (
 	"github.com/betulaydurmuss/loadline/internal/guard"
 	"github.com/betulaydurmuss/loadline/internal/plan"
 	"github.com/betulaydurmuss/loadline/internal/report"
+	"github.com/betulaydurmuss/loadline/internal/store"
 )
 
 func init() {
@@ -55,6 +56,7 @@ func runCmd(args []string, stdout, stderr io.Writer) error {
 	insecure := fs.Bool("insecure", false, "accept any certificate from the target")
 	format := fs.String("format", "text", "report format: text, markdown or json")
 	out := fs.String("out", "", "also write the full result as JSON to this file")
+	save := fs.String("save", "", "also keep the result in this runs directory (the one serve uses)")
 	quiet := fs.Bool("quiet", false, "no progress line every second")
 	seed := fs.Uint64("seed", 0, "seed for the request mix and template values")
 	if err := fs.Parse(args); err != nil {
@@ -97,6 +99,15 @@ func runCmd(args []string, stdout, stderr io.Writer) error {
 	sum, err := engine.Run(ctx, p, opt)
 	if err != nil {
 		return err
+	}
+	if *save != "" {
+		st, err := store.Open(*save, 0)
+		if err != nil && st == nil {
+			return err
+		}
+		if err := st.Add(sum); err != nil {
+			return err
+		}
 	}
 	if *out != "" {
 		if err := writeFile(*out, func(w io.Writer) error { return report.Write(w, sum, "json") }); err != nil {
