@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/http"
 	"net/url"
 	"strings"
 	"syscall"
@@ -114,4 +115,13 @@ func (p *Policy) Control(_, address string, _ syscall.RawConn) error {
 		return fmt.Errorf("%w: connection to %s", ErrRefused, address)
 	}
 	return nil
+}
+
+// Redirect is an http.Client CheckRedirect that applies the policy to
+// every hop and stops after ten.
+func (p *Policy) Redirect(req *http.Request, via []*http.Request) error {
+	if len(via) >= 10 {
+		return errors.New("stopped after 10 redirects")
+	}
+	return p.Check(req.URL)
 }
