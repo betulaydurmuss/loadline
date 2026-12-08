@@ -4,6 +4,8 @@
 package hist
 
 import (
+	"encoding/json"
+	"fmt"
 	"math"
 	"math/bits"
 	"time"
@@ -192,4 +194,52 @@ func (h *H) Buckets(n int) []Bucket {
 
 func dur(us uint64) time.Duration {
 	return time.Duration(us) * time.Microsecond //nolint:gosec // capped at one hour
+}
+
+// wire is the JSON form: the sum and extremes, and the buckets that are
+// not empty as index and count pairs.
+type wire struct {
+	N      uint64      `json:"n"`
+	Sum    float64     `json:"sum"`
+	Min    uint64      `json:"min"`
+	Max    uint64      `json:"max"`
+	Counts [][2]uint64 `json:"counts"`
+}
+
+// MarshalJSON writes the histogram compactly.
+func (h *H) MarshalJSON() ([]byte, error) {
+	w := wire{N: h.n, Sum: h.sum, Min: h.min, Max: h.max, Counts: [][2]uint64{}}
+	for i, c := range h.counts {
+		if c > 0 {
+			w.Counts = append(w.Counts, [2]uint64{uint64(i), c}) //nolint:gosec // i is not negative
+		}
+	}
+	return json.Marshal(w)
+}
+
+// UnmarshalJSON reads what MarshalJSON wrote.
+func (h *H) UnmarshalJSON(b []byte) error {
+	var w wire
+	if err := json.Unmarshal(b, &w); err != nil {
+		return err
+	}
+	*h = H{n: w.N, sum: w.Sum, min: w.Min, max: w.Max}
+	var total uint64
+	for _, p := range w.Counts {
+		if p[0] > uint64(index(maxValue)) {
+			return fmt.Errorf("histogram bucket %d out of range", p[0])
+		}
+		i := int(p[0]) //nolint:gosec // checked above
+		if i >= len(h.counts) {
+			grown := make([]uint64, i+1)
+			copy(grown, h.counts)
+			h.counts = grown
+		}
+		h.counts[i] += p[1]
+		total += p[1]
+	}
+	if total != h.n {
+		return fmt.Errorf("histogram holds %d values but says %d", total, h.n)
+	}
+	return nil
 }
