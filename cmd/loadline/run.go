@@ -89,6 +89,9 @@ func runCmd(args []string, stdout, stderr io.Writer) error {
 		return err
 	}
 
+	if err := pol.Check(p.URL()); err != nil {
+		return err
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	fmt.Fprintf(stderr, "loadline: %s, %s model, %s against %s (ctrl-c stops early)\n", p.Name, p.Model(), p.Length(), p.URL())
