@@ -85,6 +85,7 @@ func New(opt Options) *Server {
 	s.mux.Handle("GET /api/stream", s.guard(s.stream))
 	s.mux.Handle("POST /api/runs", s.guard(s.action(s.start)))
 	s.mux.Handle("POST /api/live/stop", s.guard(s.action(s.stop)))
+	s.mux.Handle("DELETE /api/runs/{id}", s.guard(s.action(s.remove)))
 	s.mux.Handle("GET /", uiHandler())
 	return s
 }
@@ -415,6 +416,18 @@ func (s *Server) stop(w http.ResponseWriter, _ *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusAccepted, s.opt.Runner.Live())
+}
+
+func (s *Server) remove(w http.ResponseWriter, r *http.Request) {
+	if err := s.opt.Store.Delete(r.PathValue("id")); err != nil {
+		code := http.StatusInternalServerError
+		if errors.Is(err, store.ErrNotFound) {
+			code = http.StatusNotFound
+		}
+		writeError(w, code, err.Error())
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) stream(w http.ResponseWriter, r *http.Request) {
