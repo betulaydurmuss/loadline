@@ -105,7 +105,12 @@ func (r *Runner) tick(t engine.Tick) {
 	if !r.live.Running {
 		return
 	}
-	r.live.Ticks = append(r.live.Ticks, t)
+	// The last tick of a run repeats the second it ends in.
+	if n := len(r.live.Ticks); n > 0 && r.live.Ticks[n-1].Second.T == t.Second.T {
+		r.live.Ticks[n-1] = t
+	} else {
+		r.live.Ticks = append(r.live.Ticks, t)
+	}
 	r.publish(Event{Kind: "tick", Data: t})
 }
 
