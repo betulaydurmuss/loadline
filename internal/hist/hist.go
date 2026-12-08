@@ -49,7 +49,7 @@ func micros(d time.Duration) uint64 {
 	if d <= 0 {
 		return 0
 	}
-	v := uint64(d / time.Microsecond)
+	v := uint64(d / time.Microsecond) //nolint:gosec // d is positive
 	return min(v, maxValue)
 }
 
@@ -226,7 +226,7 @@ func (h *H) UnmarshalJSON(b []byte) error {
 	*h = H{n: w.N, sum: w.Sum, min: w.Min, max: w.Max}
 	var total uint64
 	for _, p := range w.Counts {
-		if p[0] > uint64(index(maxValue)) {
+		if p[0] > uint64(index(maxValue)) { //nolint:gosec // an index is never negative
 			return fmt.Errorf("histogram bucket %d out of range", p[0])
 		}
 		i := int(p[0]) //nolint:gosec // checked above

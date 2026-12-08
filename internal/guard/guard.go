@@ -111,7 +111,7 @@ func (p *Policy) Control(_, address string, _ syscall.RawConn) error {
 		return fmt.Errorf("%w: %s", ErrRefused, address)
 	}
 	ip := net.ParseIP(host)
-	if ip == nil || !(ip.IsLoopback() || p.ipAllowed(ip)) {
+	if ip == nil || !ip.IsLoopback() && !p.ipAllowed(ip) {
 		return fmt.Errorf("%w: connection to %s", ErrRefused, address)
 	}
 	return nil
