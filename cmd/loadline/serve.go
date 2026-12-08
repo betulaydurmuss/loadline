@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -148,8 +149,12 @@ func serveCmd(args []string, stdout, stderr io.Writer) error {
 }
 
 // dirPlans reads every plan in dir each time it is called. Plans that do
-// not load are left out and logged.
+// not load are left out and logged once until their file changes.
 func dirPlans(dir string, log *slog.Logger) func() ([]*plan.Plan, error) {
+	var (
+		mu     sync.Mutex
+		warned = map[string]time.Time{}
+	)
 	return func() ([]*plan.Plan, error) {
 		names, err := filepath.Glob(filepath.Join(dir, "*.json"))
 		if err != nil {
@@ -161,7 +166,12 @@ func dirPlans(dir string, log *slog.Logger) func() ([]*plan.Plan, error) {
 		for _, name := range names {
 			p, err := plan.Load(name)
 			if err != nil {
-				log.Warn("plan left out", "file", name, "err", err)
+				mu.Lock()
+				if fi, statErr := os.Stat(name); statErr == nil && !warned[name].Equal(fi.ModTime()) {
+					warned[name] = fi.ModTime()
+					log.Warn("plan left out", "file", name, "err", strings.ReplaceAll(err.Error(), "\n", "; "))
+				}
+				mu.Unlock()
 				continue
 			}
 			if seen[p.Name] {
