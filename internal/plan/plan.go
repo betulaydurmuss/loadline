@@ -446,3 +446,39 @@ func sniff(body string) string {
 	}
 	return "text/plain; charset=utf-8"
 }
+
+// Quick builds a one-request plan from the command line: a URL, a level
+// held for d, and an optional ramp up to it first.
+func Quick(rawURL, method string, rate float64, users int, d, ramp time.Duration) (*Plan, error) {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return nil, err
+	}
+	path := u.EscapedPath()
+	if path == "" {
+		path = "/"
+	}
+	if u.RawQuery != "" {
+		path += "?" + u.RawQuery
+	}
+	p := &Plan{
+		Name:     u.Host,
+		Base:     u.Scheme + "://" + u.Host,
+		Requests: []*Request{{Name: strings.ToUpper(cmp(method, "GET")) + " " + path, Method: method, Path: path}},
+	}
+	if ramp > 0 {
+		p.Stages = append(p.Stages, Stage{Duration: Duration{ramp}, Rate: rate, Users: users, Ramp: true})
+	}
+	p.Stages = append(p.Stages, Stage{Duration: Duration{d}, Rate: rate, Users: users})
+	if err := p.Validate(); err != nil {
+		return nil, err
+	}
+	return p, nil
+}
+
+func cmp(a, b string) string {
+	if a != "" {
+		return a
+	}
+	return b
+}
