@@ -9,6 +9,7 @@ import (
 	"os/signal"
 	"strings"
 	"syscall"
+	"text/tabwriter"
 	"time"
 
 	"github.com/betulaydurmuss/loadline/internal/engine"
@@ -19,6 +20,7 @@ import (
 
 func init() {
 	register(command{"run", "carry out a plan, or a quick test of one URL", runCmd})
+	register(command{"check", "read plans and say what they would do", checkCmd})
 }
 
 // listFlag collects a comma-separated flag that may be given many times.
@@ -121,4 +123,85 @@ func writeFile(path string, fn func(io.Writer) error) error {
 		return err
 	}
 	return f.Close()
+}
+
+func checkCmd(args []string, stdout, stderr io.Writer) error {
+	fs := newFlags("check", stderr, "plan.json...")
+	allow := allowFlag(fs)
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() == 0 {
+		fs.Usage()
+		return errUsage
+	}
+	pol, err := guard.New(*allow)
+	if err != nil {
+		return err
+	}
+	var bad []error
+	for i, path := range fs.Args() {
+		if i > 0 {
+			fmt.Fprintln(stdout)
+		}
+		p, err := plan.Load(path)
+		if err != nil {
+			fmt.Fprintf(stdout, "%s: not valid\n  %s\n", path, strings.ReplaceAll(err.Error(), "\n", "\n  "))
+			bad = append(bad, err)
+			continue
+		}
+		describe(stdout, path, p)
+		if err := pol.Check(p.URL()); err != nil {
+			fmt.Fprintf(stdout, "  refused:    %v\n", err)
+			bad = append(bad, err)
+		}
+	}
+	if len(bad) > 0 {
+		return errFailed
+	}
+	return nil
+}
+
+func describe(w io.Writer, path string, p *plan.Plan) {
+	unit := "requests/s"
+	if p.Model() == plan.Closed {
+		unit = "users"
+	}
+	fmt.Fprintf(w, "%s: %s\n", path, p.Name)
+	if p.Description != "" {
+		fmt.Fprintf(w, "  %s\n", p.Description)
+	}
+	fmt.Fprintf(w, "  target:     %s, timeout %s\n", p.URL(), p.Timeout)
+	fmt.Fprintf(w, "  model:      %s, %s in all, up to %g %s\n", p.Model(), p.Length(), p.Peak(), unit)
+	for i, st := range p.Stages {
+		how := "hold"
+		if st.Ramp {
+			how = "ramp to"
+		}
+		fmt.Fprintf(w, "  stage %d:    %-8s %s %g %s\n", i+1, st.Duration, how, st.Rate+float64(st.Users), unit)
+	}
+	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	total := 0
+	for _, r := range p.Requests {
+		total += r.Weight
+	}
+	for i, r := range p.Requests {
+		label := ""
+		if i == 0 {
+			label = "requests:"
+		}
+		fmt.Fprintf(tw, "  %s\t%3.0f%%\t%s\t%s\t%s\n", label, 100*float64(r.Weight)/float64(total), r.Name, r.Method, r.Path)
+	}
+	_ = tw.Flush()
+	if len(p.Thresholds) > 0 {
+		fmt.Fprintf(w, "  thresholds: %s\n", strings.Join(p.Thresholds, ", "))
+	}
+	if p.Model() == plan.Open {
+		// The rate added up over the plan, a tenth of a second at a time.
+		var n float64
+		for at := time.Duration(0); at < p.Length(); at += 100 * time.Millisecond {
+			n += p.Level(at) / 10
+		}
+		fmt.Fprintf(w, "  about %s requests\n", report.Count(uint64(n)))
+	}
 }
