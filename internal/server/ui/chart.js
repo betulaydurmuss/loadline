@@ -8,6 +8,7 @@
   /* ---------- formatting ---------- */
   function ms(v) {
     if (v == null || isNaN(v)) return "-";
+    if (v === 0) return "0";
     if (v < 1) return Math.round(v * 1000) + "µs";
     if (v < 10) return v.toFixed(2) + "ms";
     if (v < 1000) return v.toFixed(1) + "ms";
