@@ -193,6 +193,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.sleep(r, a.Took)
 	s.served.Add(1)
 	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Server-Timing", "app;dur="+strconv.FormatFloat(float64(a.Took)/float64(time.Millisecond), 'f', 2, 64))
 	w.WriteHeader(a.Status)
 	size := 40
 	if rt != nil && a.Status < 400 {
