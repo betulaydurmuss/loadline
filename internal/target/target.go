@@ -82,8 +82,11 @@ type Model struct {
 	Speed float64 `json:"speed"`
 }
 
+// turn is how long a worker of the shop is busy with a request, on average.
+const turn = 12 * time.Millisecond
+
 // DefaultModel is the shop as the demo runs it.
-var DefaultModel = Model{Capacity: 64, Speed: 1}
+var DefaultModel = Model{Capacity: 16, Speed: 1}
 
 // Answer is what the model decides for one request.
 type Answer struct {
@@ -99,15 +102,16 @@ func (m Model) Answer(rt *Route, inFlight int, rng *rand.Rand) Answer {
 	}
 	d := float64(rt.Median) * math.Exp(rng.NormFloat64()*rt.Spread)
 	if rng.Float64() < rt.Tail {
-		d *= 4 + rng.Float64()*8
+		d *= 3 + rng.Float64()*3
 	}
 	capacity := float64(max(m.Capacity, 1))
 	u := float64(inFlight) / capacity
 	// Contention: shared locks and caches slow everything as load grows.
-	d *= 1 + 0.5*u*u
-	// Past capacity the extra requests wait their turn.
+	d *= 1 + 0.3*math.Pow(math.Min(u, 1.5), 2)
+	// Past capacity the extra requests wait their turn: one worker comes
+	// free about every turn/capacity.
 	if over := float64(inFlight) - capacity; over > 0 {
-		d += over / capacity * float64(rt.Median+20*time.Millisecond) * 3
+		d += over / capacity * float64(turn)
 	}
 	status := http.StatusOK
 	if rt.Method == http.MethodPost {
@@ -115,7 +119,7 @@ func (m Model) Answer(rt *Route, inFlight int, rng *rand.Rand) Answer {
 	}
 	fail := rt.Fail
 	if u > 1 {
-		fail += math.Min((u-1)*0.15, 0.6)
+		fail += math.Min((u-1)*0.1, 0.5)
 	}
 	switch r := rng.Float64(); {
 	case r < fail && u > 1:
