@@ -37,15 +37,15 @@
     return s ? m + "m " + s + "s" : m + "m";
   }
 
-  /* nice rounds a maximum up to 1, 2, 2.5 or 5 times a power of ten. */
-  function nice(v) {
+  /* nice rounds a value up to a round multiple of a power of ten. */
+  function nice(v, steps) {
     if (!(v > 0)) return 1;
     const p = Math.pow(10, Math.floor(Math.log10(v)));
-    for (const m of [1, 2, 2.5, 5, 10]) if (v <= m * p) return m * p;
+    for (const m of steps || [1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10]) if (v <= m * p + 1e-9) return m * p;
     return 10 * p;
   }
   function ticks(max, n) {
-    const step = nice(max / n);
+    const step = nice(max / n, [1, 2, 2.5, 5, 10]);
     const out = [];
     for (let v = 0; v <= max + 1e-9; v += step) out.push(v);
     return out;
