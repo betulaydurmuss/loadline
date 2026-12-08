@@ -79,8 +79,12 @@
     // few stragglers answered after it ends would only flatten the rest.
     let lats = seconds.filter((s) => s.done >= 5 && s.t < length);
     if (!lats.length) lats = seconds.filter((s) => s.done > 0);
-    let latMax = 0;
-    for (const s of lats) latMax = Math.max(latMax, o.p99 === false ? s.p95 : s.p99);
+    // A lone slow second should not flatten the rest: past twenty seconds
+    // the scale is set by the 95th percentile of the seconds' values, and
+    // anything above it is cut off at the top.
+    const vals = lats.map((s) => (o.p99 === false ? s.p95 : s.p99)).sort((a, b) => a - b);
+    let latMax = vals.length ? vals[vals.length - 1] : 0;
+    if (vals.length > 20) latMax = Math.min(latMax, vals[Math.floor(vals.length * 0.95)] * 1.5);
     if (o.limit) latMax = Math.max(latMax, o.limit * 1.1);
     latMax = nice(latMax * 1.05 || 1);
     const yl = (v) => topH - (Math.min(v, latMax) / latMax) * (topH - 8);
