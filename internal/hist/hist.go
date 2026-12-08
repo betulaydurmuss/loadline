@@ -1,0 +1,125 @@
+// Package hist records latencies in a log-linear histogram: exact below
+// 128 microseconds and within about 1.5% above, in a few kilobytes however
+// many values it holds.
+package hist
+
+import (
+	"math"
+	"math/bits"
+	"time"
+)
+
+// sub is the number of buckets per doubling above the exact range.
+const sub = 64
+
+// maxValue caps what is recorded, in microseconds: one hour.
+const maxValue = uint64(time.Hour / time.Microsecond)
+
+// H is a latency histogram. The zero value is ready to use. It is not safe
+// for concurrent use.
+type H struct {
+	counts []uint64
+	n      uint64
+	sum    float64 // microseconds
+	min    uint64
+	max    uint64
+}
+
+func index(v uint64) int {
+	if v < 2*sub {
+		return int(v)
+	}
+	e := bits.Len64(v) - 7
+	return e*sub + int(v>>uint(e)) //nolint:gosec // e is small and positive
+}
+
+// bounds returns the smallest and largest value that land in bucket i.
+func bounds(i int) (lo, hi uint64) {
+	if i < 2*sub {
+		return uint64(i), uint64(i) //nolint:gosec // i is not negative
+	}
+	e := uint(i/sub - 1)        //nolint:gosec // i >= 128
+	m := uint64(i - int(e)*sub) //nolint:gosec // m is in [64, 128)
+	return m << e, (m+1)<<e - 1
+}
+
+func micros(d time.Duration) uint64 {
+	if d <= 0 {
+		return 0
+	}
+	v := uint64(d / time.Microsecond)
+	return min(v, maxValue)
+}
+
+// Record adds one value.
+func (h *H) Record(d time.Duration) { h.RecordN(d, 1) }
+
+// RecordN adds the same value n times.
+func (h *H) RecordN(d time.Duration, n uint64) {
+	if n == 0 {
+		return
+	}
+	v := micros(d)
+	i := index(v)
+	if i >= len(h.counts) {
+		grown := make([]uint64, i+1)
+		copy(grown, h.counts)
+		h.counts = grown
+	}
+	h.counts[i] += n
+	if h.n == 0 || v < h.min {
+		h.min = v
+	}
+	if v > h.max {
+		h.max = v
+	}
+	h.n += n
+	h.sum += float64(v) * float64(n)
+}
+
+// Count is the number of values recorded.
+func (h *H) Count() uint64 { return h.n }
+
+// Min is the smallest value recorded.
+func (h *H) Min() time.Duration { return dur(h.min) }
+
+// Max is the largest value recorded.
+func (h *H) Max() time.Duration { return dur(h.max) }
+
+// Mean is the average value.
+func (h *H) Mean() time.Duration {
+	if h.n == 0 {
+		return 0
+	}
+	return time.Duration(h.sum / float64(h.n) * float64(time.Microsecond))
+}
+
+// Quantile returns the value below which a fraction q of the values lie,
+// q in [0, 1]. It answers with the middle of the bucket that holds it,
+// kept within the recorded minimum and maximum.
+func (h *H) Quantile(q float64) time.Duration {
+	if h.n == 0 {
+		return 0
+	}
+	if q <= 0 {
+		return dur(h.min)
+	}
+	if q >= 1 {
+		return dur(h.max)
+	}
+	rank := uint64(math.Ceil(q * float64(h.n)))
+	var seen uint64
+	for i, c := range h.counts {
+		seen += c
+		if seen >= rank {
+			lo, hi := bounds(i)
+			v := lo + (hi-lo)/2
+			return dur(min(max(v, h.min), h.max))
+		}
+	}
+	return dur(h.max)
+}
+
+func dur(us uint64) time.Duration {
+	return time.Duration(us) * time.Microsecond //nolint:gosec // capped at one hour
+}
