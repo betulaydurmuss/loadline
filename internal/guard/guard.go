@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/url"
 	"strings"
+	"syscall"
 )
 
 // ErrRefused is wrapped by every refusal.
@@ -94,4 +95,23 @@ func (p *Policy) ipAllowed(ip net.IP) bool {
 		}
 	}
 	return false
+}
+
+// Control checks the address a connection is about to be made to, after
+// name resolution. With no host names allowed it insists on loopback or an
+// allowed address, so a name that resolves elsewhere is caught; a name
+// that was allowed may resolve to anything.
+func (p *Policy) Control(_, address string, _ syscall.RawConn) error {
+	if len(p.names) > 0 {
+		return nil
+	}
+	host, _, err := net.SplitHostPort(address)
+	if err != nil {
+		return fmt.Errorf("%w: %s", ErrRefused, address)
+	}
+	ip := net.ParseIP(host)
+	if ip == nil || !(ip.IsLoopback() || p.ipAllowed(ip)) {
+		return fmt.Errorf("%w: connection to %s", ErrRefused, address)
+	}
+	return nil
 }
