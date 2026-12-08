@@ -3,7 +3,6 @@ package engine
 import (
 	"context"
 	"crypto/tls"
-	"errors"
 	"io"
 	"math"
 	"math/rand/v2"
@@ -61,9 +60,6 @@ type run struct {
 	wg       sync.WaitGroup
 }
 
-// ErrNoTarget is returned when the plan's base fails the policy.
-var ErrNoTarget = errors.New("target refused")
-
 // Run carries out the plan and returns what it measured. Cancelling ctx
 // stops the run early; the summary then covers what was done and is
 // marked stopped.
@@ -73,7 +69,7 @@ func Run(ctx context.Context, p *plan.Plan, opt Options) (*Summary, error) {
 		pol = guard.Loopback()
 	}
 	if err := pol.Check(p.URL()); err != nil {
-		return nil, errors.Join(ErrNoTarget, err)
+		return nil, err
 	}
 	client := opt.Client
 	if client == nil {
