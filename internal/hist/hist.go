@@ -171,7 +171,7 @@ func (h *H) Buckets(n int) []Bucket {
 	}
 	lo := math.Log(float64(max(h.min, 1)))
 	hi := math.Log(float64(max(h.max, 1)) + 1)
-	if hi-lo < 1e-9 {
+	if h.min == h.max {
 		return []Bucket{{From: dur(h.min), To: dur(h.max), Count: h.n}}
 	}
 	step := (hi - lo) / float64(n)

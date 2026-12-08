@@ -129,6 +129,11 @@ func TestBuckets(t *testing.T) {
 	if total != 100 {
 		t.Fatalf("buckets hold %d", total)
 	}
+	var one H
+	one.RecordN(5*time.Millisecond, 7)
+	if bs := one.Buckets(5); len(bs) != 1 || bs[0].Count != 7 {
+		t.Fatalf("single value: %+v", bs)
+	}
 }
 
 func TestJSON(t *testing.T) {
