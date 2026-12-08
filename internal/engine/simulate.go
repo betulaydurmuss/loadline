@@ -73,15 +73,9 @@ func Simulate(p *plan.Plan, started time.Time, seed uint64, respond Responder) *
 			}
 		}
 	} else {
-		for due := time.Duration(0); due < length; {
-			rate := p.Level(due)
-			if rate <= 0 {
-				due += 10 * time.Millisecond
-				continue
-			}
+		// Arrivals are random, as from many independent clients.
+		for due := p.Next(0, rng.ExpFloat64()); due < length; due = p.Next(due, rng.ExpFloat64()) {
 			one(due)
-			gap := time.Duration(rng.ExpFloat64() * float64(time.Second) / rate)
-			due += max(gap, time.Microsecond)
 		}
 	}
 	s := rec.Summary(p, started, started.Add(length))

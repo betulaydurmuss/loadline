@@ -380,6 +380,23 @@ func (p *Plan) Level(t time.Duration) float64 {
 	return 0
 }
 
+// Next returns when the next request is due after one due at t: the
+// moment the rate, added up from t, comes to n requests (1 for evenly
+// spaced requests). It returns Length or later when none is left.
+func (p *Plan) Next(t time.Duration, n float64) time.Duration {
+	const step = 10 * time.Millisecond
+	length := p.Length()
+	for t < length {
+		r := p.Level(t)
+		if r > 0 && n/r <= step.Seconds() {
+			return t + time.Duration(n/r*float64(time.Second))
+		}
+		n -= r * step.Seconds()
+		t += step
+	}
+	return t
+}
+
 // Peak is the highest level any stage reaches.
 func (p *Plan) Peak() float64 {
 	var m float64

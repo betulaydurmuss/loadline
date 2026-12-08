@@ -147,13 +147,11 @@ func (r *run) open(ctx context.Context) {
 	slots := make(chan struct{}, r.p.MaxInFlight)
 	timer := time.NewTimer(0)
 	defer timer.Stop()
-	var due time.Duration
+	due := time.Duration(0)
+	if r.p.Level(0) <= 0 {
+		due = r.p.Next(0, 1)
+	}
 	for due < length {
-		rate := r.p.Level(due)
-		if rate <= 0 {
-			due += 10 * time.Millisecond
-			continue
-		}
 		if wait := time.Until(r.start.Add(due)); wait > 0 {
 			timer.Reset(wait)
 			select {
@@ -182,7 +180,7 @@ func (r *run) open(ctx context.Context) {
 				<-slots
 			}(due)
 		}
-		due += time.Duration(float64(time.Second) / rate)
+		due = r.p.Next(due, 1)
 	}
 }
 

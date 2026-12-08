@@ -201,3 +201,31 @@ func TestQuick(t *testing.T) {
 		t.Fatal("no level accepted")
 	}
 }
+
+func TestNext(t *testing.T) {
+	p, err := Parse([]byte(`{"base":"http://x","requests":[{"path":"/"}],"stages":[{"duration":"10s","rate":100,"ramp":true},{"duration":"1s"},{"duration":"2s","rate":100}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	near := func(got, want time.Duration) bool {
+		return got > want-15*time.Millisecond && got < want+15*time.Millisecond
+	}
+	// On the ramp the rate at t is 10t, so the first request is due when
+	// 5t² = 1.
+	if got := p.Next(0, 1); !near(got, 447*time.Millisecond) {
+		t.Errorf("first on the ramp at %v", got)
+	}
+	if got := p.Next(9*time.Second, 1); !near(got, 9*time.Second+11*time.Millisecond) {
+		t.Errorf("late on the ramp: %v", got)
+	}
+	// The pause is skipped, and the steady stage spaces requests 10ms apart.
+	if got := p.Next(10*time.Second-time.Millisecond, 1); !near(got, 11*time.Second) {
+		t.Errorf("across the pause: %v", got)
+	}
+	if got := p.Next(11*time.Second, 1); got != 11*time.Second+10*time.Millisecond {
+		t.Errorf("steady: %v", got)
+	}
+	if got := p.Next(13*time.Second-time.Millisecond, 1); got < p.Length() {
+		t.Errorf("past the end: %v", got)
+	}
+}
