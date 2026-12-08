@@ -154,6 +154,42 @@ func (h *H) Quantile(q float64) time.Duration {
 	return dur(h.max)
 }
 
+// Bucket is a range of values and how many fell in it.
+type Bucket struct {
+	From  time.Duration `json:"from"`
+	To    time.Duration `json:"to"`
+	Count uint64        `json:"count"`
+}
+
+// Buckets regroups the histogram into about n buckets of equal width on a
+// logarithmic scale between the minimum and maximum, for drawing.
+func (h *H) Buckets(n int) []Bucket {
+	if h.n == 0 || n <= 0 {
+		return nil
+	}
+	lo := math.Log(float64(max(h.min, 1)))
+	hi := math.Log(float64(max(h.max, 1)) + 1)
+	if hi-lo < 1e-9 {
+		return []Bucket{{From: dur(h.min), To: dur(h.max), Count: h.n}}
+	}
+	step := (hi - lo) / float64(n)
+	out := make([]Bucket, n)
+	for i := range out {
+		out[i].From = dur(uint64(math.Exp(lo + step*float64(i))))
+		out[i].To = dur(uint64(math.Exp(lo + step*float64(i+1))))
+	}
+	for i, c := range h.counts {
+		if c == 0 {
+			continue
+		}
+		a, b := bounds(i)
+		mid := float64(max(a+(b-a)/2, 1))
+		k := int((math.Log(mid) - lo) / step)
+		out[min(max(k, 0), n-1)].Count += c
+	}
+	return out
+}
+
 func dur(us uint64) time.Duration {
 	return time.Duration(us) * time.Microsecond //nolint:gosec // capped at one hour
 }
