@@ -5,10 +5,14 @@
 package target
 
 import (
+	"encoding/json"
 	"math"
 	"math/rand/v2"
 	"net/http"
+	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -127,4 +131,81 @@ func (m Model) Answer(rt *Route, inFlight int, rng *rand.Rand) Answer {
 		speed = 1
 	}
 	return Answer{Took: time.Duration(d / speed), Status: status}
+}
+
+// Stats are what the target has served.
+type Stats struct {
+	Served   uint64 `json:"served"`
+	InFlight int64  `json:"in_flight"`
+	Peak     int64  `json:"peak"`
+}
+
+// Server is the shop over HTTP.
+type Server struct {
+	model    Model
+	mu       sync.Mutex
+	rng      *rand.Rand
+	inFlight atomic.Int64
+	peak     atomic.Int64
+	served   atomic.Uint64
+	sleep    func(*http.Request, time.Duration)
+}
+
+// New returns the shop.
+func New(m Model, seed uint64) *Server {
+	return &Server{
+		model: m,
+		rng:   rand.New(rand.NewPCG(seed, seed^0xa5a5)), //nolint:gosec // pretend delays
+		sleep: func(r *http.Request, d time.Duration) {
+			t := time.NewTimer(d)
+			defer t.Stop()
+			select {
+			case <-t.C:
+			case <-r.Context().Done():
+			}
+		},
+	}
+}
+
+// Stats reports what has been served.
+func (s *Server) Stats() Stats {
+	return Stats{Served: s.served.Load(), InFlight: s.inFlight.Load(), Peak: s.peak.Load()}
+}
+
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path == "/_stats" {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(s.Stats())
+		return
+	}
+	n := s.inFlight.Add(1)
+	defer s.inFlight.Add(-1)
+	for {
+		p := s.peak.Load()
+		if n <= p || s.peak.CompareAndSwap(p, n) {
+			break
+		}
+	}
+	rt := Match(r.Method, r.URL.Path)
+	s.mu.Lock()
+	a := s.model.Answer(rt, int(n-1), s.rng)
+	s.mu.Unlock()
+	s.sleep(r, a.Took)
+	s.served.Add(1)
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(a.Status)
+	size := 40
+	if rt != nil && a.Status < 400 {
+		size = rt.Size
+	}
+	_, _ = w.Write(body(a.Status, size))
+}
+
+// body is a JSON object of roughly size bytes.
+func body(status, size int) []byte {
+	b := []byte(`{"status":` + strconv.Itoa(status) + `,"data":"`)
+	for len(b) < size-2 {
+		b = append(b, 'x')
+	}
+	return append(b, `"}`...)
 }
