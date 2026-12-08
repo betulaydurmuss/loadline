@@ -316,3 +316,40 @@ func (p *Plan) Length() time.Duration {
 	}
 	return d
 }
+
+func (s Stage) level() float64 {
+	if s.Users > 0 {
+		return float64(s.Users)
+	}
+	return s.Rate
+}
+
+// Level is the rate (open model) or number of users (closed model) the
+// plan asks for at t after the start; zero once it is over.
+func (p *Plan) Level(t time.Duration) float64 {
+	if t < 0 {
+		return 0
+	}
+	from := 0.0
+	for _, s := range p.Stages {
+		d := s.Duration.Duration
+		if t < d {
+			if !s.Ramp {
+				return s.level()
+			}
+			return from + (s.level()-from)*float64(t)/float64(d)
+		}
+		t -= d
+		from = s.level()
+	}
+	return 0
+}
+
+// Peak is the highest level any stage reaches.
+func (p *Plan) Peak() float64 {
+	var m float64
+	for _, s := range p.Stages {
+		m = max(m, s.level())
+	}
+	return m
+}
