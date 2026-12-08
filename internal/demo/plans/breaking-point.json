@@ -1,0 +1,17 @@
+{
+  "name": "breaking-point",
+  "description": "A steady climb from 50 to 2000 requests a second, to find where the shop gives way.",
+  "base": "http://127.0.0.1:8750",
+  "requests": [
+    {"name": "list products", "path": "/products", "weight": 2},
+    {"name": "one product", "path": "/products/{{int 1 500}}", "weight": 5, "expect": [200, 404]},
+    {"name": "search", "path": "/search?q={{pick lamp desk chair}}", "weight": 1}
+  ],
+  "stages": [
+    {"duration": "5s", "rate": 50},
+    {"duration": "2m30s", "rate": 2000, "ramp": true}
+  ],
+  "timeout": "2s",
+  "max_in_flight": 400,
+  "thresholds": ["p99 < 500ms", "errors < 1%", "drops < 1%"]
+}

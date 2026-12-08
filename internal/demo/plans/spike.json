@@ -1,0 +1,17 @@
+{
+  "name": "spike",
+  "description": "A quiet hundred a second, a ten-second burst at eight times that, and back.",
+  "base": "http://127.0.0.1:8750",
+  "requests": [
+    {"name": "list products", "path": "/products", "weight": 3},
+    {"name": "one product", "path": "/products/{{int 1 500}}", "weight": 5, "expect": [200, 404]},
+    {"name": "search", "path": "/search?q={{pick lamp desk chair}}", "weight": 2}
+  ],
+  "stages": [
+    {"duration": "30s", "rate": 100},
+    {"duration": "10s", "rate": 800},
+    {"duration": "40s", "rate": 100}
+  ],
+  "timeout": "5s",
+  "thresholds": ["p99 < 1s", "errors < 2%"]
+}
