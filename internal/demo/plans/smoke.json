@@ -1,0 +1,15 @@
+{
+  "name": "smoke",
+  "description": "A light pass over every endpoint, to see that the shop answers at all.",
+  "base": "http://127.0.0.1:8750",
+  "requests": [
+    {"name": "health", "path": "/health"},
+    {"name": "list products", "path": "/products"},
+    {"name": "one product", "path": "/products/{{int 1 500}}", "expect": [200, 404]},
+    {"name": "search", "path": "/search?q={{pick lamp desk chair shelf rug}}"},
+    {"name": "add to cart", "method": "POST", "path": "/cart", "body": "{\"product\": {{int 1 500}}, \"qty\": 1}"},
+    {"name": "checkout", "method": "POST", "path": "/checkout", "body": "{\"cart\": \"{{uuid}}\"}"}
+  ],
+  "stages": [{"duration": "30s", "rate": 20}],
+  "thresholds": ["p95 < 150ms", "errors < 1%"]
+}

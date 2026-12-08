@@ -1,0 +1,15 @@
+{
+  "name": "browse",
+  "description": "Shoppers looking around: a ramp to 300 requests a second, held for two minutes.",
+  "base": "http://127.0.0.1:8750",
+  "requests": [
+    {"name": "list products", "path": "/products?page={{int 1 20}}", "weight": 6},
+    {"name": "one product", "path": "/products/{{int 1 500}}", "weight": 10, "expect": [200, 404]},
+    {"name": "search", "path": "/search?q={{pick lamp desk chair shelf rug mirror}}", "weight": 3}
+  ],
+  "stages": [
+    {"duration": "1m", "rate": 300, "ramp": true},
+    {"duration": "2m", "rate": 300}
+  ],
+  "thresholds": ["p95 < 150ms", "p99 < 400ms", "errors < 0.5%"]
+}
