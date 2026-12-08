@@ -241,6 +241,8 @@ type Summary struct {
 	Connections Connections       `json:"connections"`
 	PerRequest  []RequestSummary  `json:"per_request"`
 	Seconds     []Second          `json:"seconds"`
+	Checks      []Check           `json:"checks"`
+	Pass        bool              `json:"pass"`
 	Histogram   *hist.H           `json:"histogram"`
 }
 
@@ -259,6 +261,14 @@ type RequestSummary struct {
 	Count   uint64      `json:"count"`
 	Failed  uint64      `json:"failed"`
 	Latency Percentiles `json:"latency"`
+}
+
+// Check is a threshold and how the run fared against it.
+type Check struct {
+	plan.Threshold
+	Actual  float64 `json:"actual"`
+	Display string  `json:"display"`
+	Pass    bool    `json:"pass"`
 }
 
 // Summary builds the result. Thresholds are checked against it.
@@ -298,5 +308,52 @@ func (r *Recorder) Summary(p *plan.Plan, started, ended time.Time) *Summary {
 	for t := range r.seconds {
 		s.Seconds = append(s.Seconds, r.seconds[t].view(t, p.Level(time.Duration(t)*time.Second+time.Second/2)))
 	}
+	s.check(p.Checks())
 	return s
+}
+
+// Metric returns the value a threshold names.
+func (s *Summary) Metric(name string) float64 {
+	switch name {
+	case "p50":
+		return s.Latency.P50
+	case "p75":
+		return s.Latency.P75
+	case "p90":
+		return s.Latency.P90
+	case "p95":
+		return s.Latency.P95
+	case "p99":
+		return s.Latency.P99
+	case "p99.9":
+		return s.Latency.P999
+	case "max":
+		return s.Latency.Max
+	case "mean":
+		return s.Latency.Mean
+	case "errors":
+		if s.Requests == 0 {
+			return 0
+		}
+		return float64(s.Failed) / float64(s.Requests)
+	case "drops":
+		if s.Requests+s.Dropped == 0 {
+			return 0
+		}
+		return float64(s.Dropped) / float64(s.Requests+s.Dropped)
+	case "rps":
+		return s.RPS
+	}
+	return 0
+}
+
+func (s *Summary) check(ths []plan.Threshold) {
+	s.Pass = s.Requests > 0
+	s.Checks = []Check{}
+	for _, th := range ths {
+		v := s.Metric(th.Metric)
+		c := Check{Threshold: th, Actual: v, Display: th.Format(v), Pass: th.Holds(v)}
+		s.Checks = append(s.Checks, c)
+		s.Pass = s.Pass && c.Pass
+	}
 }
