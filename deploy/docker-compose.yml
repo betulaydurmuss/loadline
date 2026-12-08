@@ -1,0 +1,16 @@
+# Loopback demo: the container listens on all of its own interfaces, but the
+# panel is published on the host's loopback only. The pretend shop stays
+# inside the container, which is the only place the demo sends load.
+services:
+  loadline:
+    build:
+      context: ..
+    image: loadline:local
+    environment:
+      LOADLINE_TOKEN: ${LOADLINE_TOKEN:-change-me}
+    ports:
+      - "127.0.0.1:8749:8749"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
